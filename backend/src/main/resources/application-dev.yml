@@ -1,0 +1,10 @@
+spring:
+  jpa:
+    show-sql: true
+
+logging:
+  level:
+    root: INFO
+    com.saas.starter: DEBUG
+    org.springframework.security: DEBUG
+    org.hibernate.SQL: DEBUG
