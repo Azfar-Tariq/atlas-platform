@@ -1,4 +1,5 @@
 import type { AuthResponse } from './auth';
+import { ApiError } from './errors';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8081/api/v1';
 export const SESSION_MARKER = 'atlas.session';
@@ -13,22 +14,44 @@ function discardLegacyTokens() {
   localStorage.removeItem('refreshToken');
 }
 
+async function readErrorBody(response: Response): Promise<unknown> {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return null;
+  }
+  if (text.trim() === '') return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
 async function result<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    const error = await response.json().catch(() => null);
-    throw new Error(error?.message || ('Request failed (HTTP ' + response.status + ')'));
+    throw ApiError.fromHttp(response.status, await readErrorBody(response));
   }
   return response.status === 204 ? undefined as T : response.json();
 }
 
-class ApiClient {
+export class ApiClient {
   private session: AuthResponse | null = null;
   private renewal?: Promise<AuthResponse | null>;
 
   constructor(private readonly baseUrl: string) {}
 
+  private async send(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetch(url, init);
+    } catch (error) {
+      throw ApiError.network(error);
+    }
+  }
+
   private sessionRequest(endpoint: string, data?: unknown) {
-    return fetch(this.baseUrl + endpoint, {
+    return this.send(this.baseUrl + endpoint, {
       method: 'POST',
       credentials: 'include',
       cache: 'no-store',
@@ -92,7 +115,7 @@ class ApiClient {
       const headers = new Headers(options.headers);
       headers.set('Content-Type', 'application/json');
       headers.set('Authorization', 'Bearer ' + token);
-      return fetch(this.baseUrl + endpoint, { ...options, credentials: 'omit', headers });
+      return this.send(this.baseUrl + endpoint, { ...options, credentials: 'omit', headers });
     };
     if (!original || String(original.sessionId) !== localStorage.getItem(SESSION_MARKER)) {
       throw new Error('Your session has changed. Sign in again.');
