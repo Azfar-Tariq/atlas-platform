@@ -100,6 +100,33 @@ app.jwt.access-token-expiration-ms: Token expiration time
 - `POST /api/v1/auth/refresh` - Rotate the cookie and issue an access token. Send the session cookie and `X-Atlas-Session: 1`.
 - `POST /api/v1/auth/logout` - Send the same cookie and header to revoke the session. Returns 204 and expires the cookie.
 
+### Registration validation and conflicts
+
+`POST /api/v1/auth/register` requires a valid email (at most 255 characters), first and last
+names (each at most 100 characters), and a password of at least 8 characters fitting within
+72 UTF-8 bytes. The optional organization name accepts up to 255 characters, matching the
+database. Omitting it or providing a blank value retains the generated workspace name.
+Email matching remains exact and case-sensitive; registration does not normalize addresses.
+
+Length validation returns HTTP 400 using the existing response fields `status`, `message`,
+`timestamp` and field-specific `errors`. The existing password byte-limit check still returns
+its ordinary HTTP 400 error. A duplicate email returns HTTP 409 with the message
+`Email already registered`, including when concurrent requests pass the initial availability
+check. Conflict responses use the existing `status`, `message` and `timestamp` fields.
+
+Reusing an organization name normally allocates the next available slug suffix. If concurrent
+registrations choose the same available slug, PostgreSQL accepts one and rolls back the other
+registration in full. The unsuccessful request returns HTTP 409 with
+`Organization address already registered. Retry registration.` A new request then reevaluates
+availability and can allocate the suffix. No retry occurs inside an aborted transaction.
+Failed registrations do not replace the browser's existing session or issue a new cookie.
+Successful registrations retain HTTP 200, the existing authentication response and refresh cookie.
+
+Only PostgreSQL unique violations for the V1 email and slug constraints receive this conflict
+mapping. Other integrity failures remain generic HTTP 500 errors. Unexpected errors are logged
+with bounded exception types and stack locations, excluding exception messages, SQL, request
+content, credentials and raw throwables. Clients receive no diagnostic stack or driver details.
+
 ### Protected Endpoints
 
 - `GET /api/v1/users/me` - Get current user
@@ -154,6 +181,11 @@ mvn verify
 ### Test Database
 
 The original suite uses H2. WorkspaceIntegrationTest runs with the three PostgreSQL test variables in the [quick start](../QUICKSTART.md).
+RegistrationIntegrationTest uses the same isolated PostgreSQL configuration to exercise real
+unique-constraint races, rollback, boundary validation and successful session contracts.
+Both integration classes are skipped when `ATLAS_TEST_DB_URL` is absent; an H2-only success
+does not verify these guarantees. GlobalExceptionHandlerTest checks HTTP error schemas and
+sanitized diagnostic logging without a database.
 
 ## Building for Production
 

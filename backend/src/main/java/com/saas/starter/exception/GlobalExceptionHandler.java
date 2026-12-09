@@ -8,12 +8,39 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.hibernate.exception.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        // Inspect driver metadata, never SQL/error text (which can contain submitted values).
+        // These are the two unique constraints owned by registration in Flyway V1.
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException constraint && "23505".equals(constraint.getSQLState())) {
+                String message = switch (constraint.getConstraintName() == null ? "" : constraint.getConstraintName()) {
+                    case "users_email_key" -> "Email already registered";
+                    case "organizations_slug_key" -> "Organization address already registered. Retry registration.";
+                    default -> null;
+                };
+                if (message != null) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT)
+                            .body(new ErrorResponse(409, message, LocalDateTime.now()));
+                }
+            }
+        }
+        return handleGenericException(ex);
+    }
 
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<ErrorResponse> handleNotFoundException(NotFoundException ex) {
@@ -75,12 +102,27 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGenericException(Exception ex) {
+        logUnexpectedException(ex);
         ErrorResponse error = new ErrorResponse(
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 "An unexpected error occurred",
                 LocalDateTime.now()
         );
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+    }
+
+    private void logUnexpectedException(Exception ex) {
+        // Throwable messages, SQL, suppressed exceptions and request data may contain secrets.
+        // Keep bounded diagnostic types and stack locations, without passing a raw Throwable to SLF4J.
+        StringBuilder diagnostic = new StringBuilder();
+        Throwable cause = ex;
+        for (int depth = 0; cause != null && depth < 5; depth++, cause = cause.getCause()) {
+            if (depth > 0) diagnostic.append("; caused by ");
+            diagnostic.append(cause.getClass().getName()).append(" at ")
+                    .append(Arrays.stream(cause.getStackTrace()).limit(20)
+                            .map(StackTraceElement::toString).collect(Collectors.joining(" <- ")));
+        }
+        log.error("Unexpected server error: {}", diagnostic);
     }
 
     public static class ErrorResponse {

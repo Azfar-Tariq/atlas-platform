@@ -8,6 +8,7 @@ public class RegisterRequest {
 
     @NotBlank(message = "Email is required")
     @Email(message = "Email must be valid")
+    @Size(max = 255, message = "Email must be at most 255 characters")
     private String email;
 
     @NotBlank(message = "Password is required")
@@ -15,12 +16,14 @@ public class RegisterRequest {
     private String password;
 
     @NotBlank(message = "First name is required")
+    @Size(max = 100, message = "First name must be at most 100 characters")
     private String firstName;
 
     @NotBlank(message = "Last name is required")
+    @Size(max = 100, message = "Last name must be at most 100 characters")
     private String lastName;
 
-    @Size(max = 100)
+    @Size(max = 255, message = "Organization name must be at most 255 characters")
     private String organizationName;
 
     public String getEmail() {

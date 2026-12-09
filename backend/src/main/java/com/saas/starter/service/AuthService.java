@@ -10,8 +10,10 @@ import java.util.HexFormat;
 import java.util.regex.Pattern;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.saas.starter.domain.Organization;
 import com.saas.starter.domain.OrganizationMember;
@@ -60,7 +62,7 @@ public class AuthService {
             throw new BadRequestException("Password must fit within 72 UTF-8 bytes");
         }
         if (userRepository.existsByEmail(request.getEmail())) {
-            throw new BadRequestException("Email already registered");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
         }
 
         User user = new User();
