@@ -20,6 +20,7 @@ public class RegisterRequest {
     @NotBlank(message = "Last name is required")
     private String lastName;
 
+    @Size(max = 100)
     private String organizationName;
 
     public String getEmail() {

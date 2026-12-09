@@ -1,6 +1,6 @@
-# Contributing to SaaS Starter
+# Contributing to Atlas Platform
 
-Thank you for your interest in contributing to this project!
+Use the [local setup and verification guide](QUICKSTART.md) for PostgreSQL integration tests and browser journeys.
 
 ## Development Setup
 
@@ -59,7 +59,7 @@ docs(readme): update installation instructions
 1. Update documentation if needed
 2. Add tests for new features
 3. Ensure all tests pass
-4. Update CHANGELOG.md
+4. Document user-visible changes in the [changelog](CHANGELOG.md)
 5. Request review from maintainers
 
 ## Testing

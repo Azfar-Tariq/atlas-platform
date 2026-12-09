@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import Link from 'next/link';
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { register, loading: checkingSession } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -49,7 +49,8 @@ export default function RegisterPage() {
           <CardDescription>Sign up to get started</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form method="post" onSubmit={handleSubmit}>
+            <fieldset disabled={checkingSession || loading} className="space-y-4">
             {error && (
               <div className="p-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-md">
                 {error}
@@ -125,6 +126,7 @@ export default function RegisterPage() {
                 Sign in
               </Link>
             </p>
+            </fieldset>
           </form>
         </CardContent>
       </Card>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { SESSION_MARKER } from '@/lib/api/client';
 import { useRouter } from 'next/navigation';
 import { authApi, User, LoginRequest, RegisterRequest } from '@/lib/api/auth';
 
@@ -9,7 +10,8 @@ interface AuthContextType {
   loading: boolean;
   login: (data: LoginRequest) => Promise<void>;
   register: (data: RegisterRequest) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -20,18 +22,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    checkAuth();
+    let active = true;
+    function onStorage(event: StorageEvent) {
+      if (event.storageArea === localStorage && event.key === SESSION_MARKER) window.location.reload();
+    }
+    function onSessionEnded() { setUser(null); }
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('atlas-session-ended', onSessionEnded);
+    authApi.restore().catch(() => null).then(session => {
+      if (active) {
+        setUser(session?.user ?? null);
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('atlas-session-ended', onSessionEnded);
+    };
   }, []);
 
-  const checkAuth = async () => {
-    try {
-      const currentUser = await authApi.getCurrentUser();
-      setUser(currentUser);
-    } catch (error) {
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
+  const refreshUser = async () => {
+    const session = await authApi.restore();
+    setUser(session?.user ?? null);
   };
 
   const login = async (data: LoginRequest) => {
@@ -46,14 +59,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push('/dashboard');
   };
 
-  const logout = () => {
-    authApi.logout();
+  const logout = async () => {
+    await authApi.logout();
     setUser(null);
     router.push('/login');
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

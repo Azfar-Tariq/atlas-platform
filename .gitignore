@@ -6,7 +6,11 @@
 .pnp.js
 
 # testing
+/test-results/
+/playwright-report/
 /coverage
+/backend/target/
+/backend/*test_output*.txt
 
 # next.js
 /.next/
@@ -26,6 +30,7 @@ yarn-error.log*
 
 # local env files
 .env
+.env.atlas
 .env*.local
 
 # vercel

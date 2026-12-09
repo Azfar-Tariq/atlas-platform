@@ -8,10 +8,15 @@ on:
 
 jobs:
   backend-test:
-    name: Backend Build & Test
+    name: Build and verify Atlas
     runs-on: ubuntu-latest
 
     services:
+      mailpit:
+        image: axllent/mailpit:v1.34.1
+        ports:
+          - 1025:1025
+          - 8025:8025
       postgres:
         image: postgres:16-alpine
         env:
@@ -37,52 +42,38 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      - name: Build with Maven
-        working-directory: ./backend
-        run: mvn clean install -DskipTests
-
-      - name: Run tests
+      - name: Verify backend and Flyway migrations
         working-directory: ./backend
         env:
-          DB_HOST: localhost
-          DB_PORT: 5432
-          DB_NAME: saas_starter_test
-          DB_USER: postgres
-          DB_PASSWORD: postgres
-          SPRING_PROFILES_ACTIVE: test
-        run: mvn test
+          ATLAS_TEST_DB_URL: jdbc:postgresql://localhost:5432/saas_starter_test
+          ATLAS_TEST_DB_USER: postgres
+          ATLAS_TEST_DB_PASSWORD: postgres
+        run: mvn -B verify
 
-      - name: Build Docker image
-        working-directory: ./backend
-        run: docker build -t saas-starter-backend:latest .
-
-  frontend-test:
-    name: Frontend Build & Test
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Type check
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Build
-        run: npm run build
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Verify browser journeys against the packaged app
         env:
-          NEXT_PUBLIC_API_URL: http://localhost:8080/api/v1
-
-      - name: Build Docker image
-        run: docker build -f Dockerfile.frontend -t saas-starter-frontend:latest .
+          ATLAS_COOKIE_SECURE: "false"
+          DB_NAME: saas_starter_test
+          DB_PASSWORD: postgres
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          java -jar backend/target/starter-0.0.1-SNAPSHOT.jar > "$RUNNER_TEMP/atlas-api.log" 2>&1 &
+          npm start > "$RUNNER_TEMP/atlas-web.log" 2>&1 &
+          for attempt in {1..60}; do
+            if curl -fsS http://localhost:8081/actuator/health && curl -fsS -o /dev/null http://localhost:3000/login; then break; fi
+            sleep 1
+          done
+          npm test
+      - name: Build Docker images
+        run: |
+          docker build -t atlas-backend ./backend
+          docker build -f Dockerfile.frontend -t atlas-frontend .

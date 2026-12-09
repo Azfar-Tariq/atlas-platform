@@ -1,5 +1,6 @@
 package com.saas.starter.controller;
 
+import com.saas.starter.security.TenantContext;
 import com.saas.starter.dto.UserDto;
 import com.saas.starter.security.CurrentUser;
 import com.saas.starter.security.UserPrincipal;
@@ -24,8 +25,8 @@ public class UserController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<UserDto> getUserById(@PathVariable Long id) {
-        UserDto user = userService.getUserById(id);
+    public ResponseEntity<UserDto> getUserById(@PathVariable Long id, @CurrentUser UserPrincipal actor) {
+        UserDto user = userService.getUserById(id,actor.getId(),TenantContext.getOrganizationId());
         return ResponseEntity.ok(user);
     }
 }

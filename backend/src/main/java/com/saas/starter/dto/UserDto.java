@@ -1,5 +1,7 @@
 package com.saas.starter.dto;
 
+import com.saas.starter.domain.OrganizationMember.MemberStatus;
+import com.saas.starter.domain.Organization.OrganizationStatus;
 import com.saas.starter.domain.User;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -27,6 +29,8 @@ public class UserDto {
         dto.setCreatedAt(user.getCreatedAt());
         dto.setOrganizations(
             user.getMemberships().stream()
+                .filter(m -> m.getStatus() == MemberStatus.ACTIVE
+                        && m.getOrganization().getStatus() == OrganizationStatus.ACTIVE)
                 .map(MembershipDto::fromEntity)
                 .collect(Collectors.toList())
         );

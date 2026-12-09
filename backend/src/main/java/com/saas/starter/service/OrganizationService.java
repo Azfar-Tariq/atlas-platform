@@ -19,15 +19,15 @@ public class OrganizationService {
     }
 
     @Transactional(readOnly = true)
-    public OrganizationDto getOrganizationBySlug(String slug) {
-        Organization organization = organizationRepository.findBySlug(slug)
+    public OrganizationDto getOrganizationBySlug(String slug, Long userId) {
+        Organization organization = organizationRepository.visibleTo(userId, slug).stream().findFirst()
                 .orElseThrow(() -> new NotFoundException("Organization not found"));
         return OrganizationDto.fromEntity(organization);
     }
 
     @Transactional(readOnly = true)
-    public List<OrganizationDto> getAllOrganizations() {
-        return organizationRepository.findAll().stream()
+    public List<OrganizationDto> getAllOrganizations(Long userId) {
+        return organizationRepository.visibleTo(userId, null).stream()
                 .map(OrganizationDto::fromEntity)
                 .collect(Collectors.toList());
     }

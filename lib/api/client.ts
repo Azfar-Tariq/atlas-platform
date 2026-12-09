@@ -1,74 +1,119 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+import type { AuthResponse } from './auth';
 
-interface RequestOptions extends RequestInit {
-  requiresAuth?: boolean;
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8081/api/v1';
+export const SESSION_MARKER = 'atlas.session';
+
+async function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
+  if (navigator.locks) return await navigator.locks.request(SESSION_MARKER, operation);
+  return operation();
+}
+
+function discardLegacyTokens() {
+  localStorage.removeItem('accessToken');
+  localStorage.removeItem('refreshToken');
+}
+
+async function result<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.message || ('Request failed (HTTP ' + response.status + ')'));
+  }
+  return response.status === 204 ? undefined as T : response.json();
 }
 
 class ApiClient {
-  private baseUrl: string;
+  private session: AuthResponse | null = null;
+  private renewal?: Promise<AuthResponse | null>;
 
-  constructor(baseUrl: string) {
-    this.baseUrl = baseUrl;
-  }
+  constructor(private readonly baseUrl: string) {}
 
-  private async request<T>(
-    endpoint: string,
-    options: RequestOptions = {}
-  ): Promise<T> {
-    const { requiresAuth = true, headers, ...restOptions } = options;
-
-    const requestHeaders: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(headers as Record<string, string>),
-    };
-
-    if (requiresAuth) {
-      const token = this.getAccessToken();
-      if (token) {
-        requestHeaders['Authorization'] = `Bearer ${token}`;
-      }
-    }
-
-    const response = await fetch(`${this.baseUrl}${endpoint}`, {
-      ...restOptions,
-      headers: requestHeaders,
+  private sessionRequest(endpoint: string, data?: unknown) {
+    return fetch(this.baseUrl + endpoint, {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-Atlas-Session': '1' },
+      body: JSON.stringify(data),
     });
+  }
 
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({
-        message: 'An error occurred',
-      }));
-      throw new Error(error.message || `HTTP error! status: ${response.status}`);
+  private remember(session: AuthResponse) {
+    discardLegacyTokens();
+    this.session = session;
+    localStorage.setItem(SESSION_MARKER, String(session.sessionId));
+    return session;
+  }
+
+  signIn(endpoint: '/auth/login' | '/auth/register', data: unknown) {
+    return withSessionLock(async () => {
+      const response = await this.sessionRequest(endpoint, data);
+      return this.remember(await result<AuthResponse>(response));
+    });
+  }
+
+  renew() {
+    this.renewal ??= withSessionLock(async () => {
+      const legacy = localStorage.getItem('refreshToken');
+      const response = await this.sessionRequest('/auth/refresh', legacy ? { refreshToken: legacy } : undefined);
+      if (response.status === 401) {
+        const hadSession = this.session !== null;
+        this.session = null;
+        discardLegacyTokens();
+        localStorage.removeItem(SESSION_MARKER);
+        if (hadSession) window.dispatchEvent(new Event('atlas-session-ended'));
+        return null;
+      }
+      const updated = await result<AuthResponse>(response);
+      if (this.session && this.session.sessionId !== updated.sessionId) {
+        window.location.reload();
+        throw new Error('The signed-in account has changed.');
+      }
+      return this.remember(updated);
+    }).finally(() => { this.renewal = undefined; });
+    return this.renewal;
+  }
+
+  logout() {
+    return withSessionLock(async () => {
+      if (this.session && localStorage.getItem(SESSION_MARKER) !== String(this.session.sessionId)) {
+        window.location.reload();
+        return;
+      }
+      await result<void>(await this.sessionRequest('/auth/logout'));
+      this.session = null;
+      discardLegacyTokens();
+      localStorage.removeItem(SESSION_MARKER);
+    });
+  }
+
+  private async request<T>(endpoint: string, options: RequestInit): Promise<T> {
+    const original = this.session;
+    const send = (token: string) => {
+      const headers = new Headers(options.headers);
+      headers.set('Content-Type', 'application/json');
+      headers.set('Authorization', 'Bearer ' + token);
+      return fetch(this.baseUrl + endpoint, { ...options, credentials: 'omit', headers });
+    };
+    if (!original || String(original.sessionId) !== localStorage.getItem(SESSION_MARKER)) {
+      throw new Error('Your session has changed. Sign in again.');
     }
-
-    return response.json();
+    let response = await send(original.accessToken);
+    if (response.status === 401 && this.session?.sessionId === original.sessionId &&
+        localStorage.getItem(SESSION_MARKER) === String(original.sessionId)) {
+      const current = original === this.session ? await this.renew() : this.session;
+      if (current?.sessionId === original.sessionId) response = await send(current.accessToken);
+    }
+    return result<T>(response);
   }
 
-  private getAccessToken(): string | null {
-    if (typeof window === 'undefined') return null;
-    return localStorage.getItem('accessToken');
-  }
-
-  public setTokens(accessToken: string, refreshToken: string): void {
-    if (typeof window === 'undefined') return;
-    localStorage.setItem('accessToken', accessToken);
-    localStorage.setItem('refreshToken', refreshToken);
-  }
-
-  public clearTokens(): void {
-    if (typeof window === 'undefined') return;
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-  }
-
-  async get<T>(endpoint: string, options?: RequestOptions): Promise<T> {
+  async get<T>(endpoint: string, options?: RequestInit): Promise<T> {
     return this.request<T>(endpoint, { ...options, method: 'GET' });
   }
 
   async post<T>(
     endpoint: string,
     data?: unknown,
-    options?: RequestOptions
+    options?: RequestInit
   ): Promise<T> {
     return this.request<T>(endpoint, {
       ...options,
@@ -80,7 +125,7 @@ class ApiClient {
   async put<T>(
     endpoint: string,
     data?: unknown,
-    options?: RequestOptions
+    options?: RequestInit
   ): Promise<T> {
     return this.request<T>(endpoint, {
       ...options,
@@ -89,7 +134,7 @@ class ApiClient {
     });
   }
 
-  async delete<T>(endpoint: string, options?: RequestOptions): Promise<T> {
+  async delete<T>(endpoint: string, options?: RequestInit): Promise<T> {
     return this.request<T>(endpoint, { ...options, method: 'DELETE' });
   }
 }

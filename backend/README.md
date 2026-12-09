@@ -1,11 +1,11 @@
 # Backend - Java Spring Boot
 
-Production-ready Spring Boot backend with JWT authentication and multi-tenant support.
+Spring Boot backend for Atlas. The [architecture](../docs/architecture.md) describes workflow transitions, permissions and endpoints. The [quick start](../QUICKSTART.md) specifies the required database and signing configuration.
 
 ## Technology Stack
 
 - **Java 21**
-- **Spring Boot 3.2**
+- **Spring Boot 4.2.0**
 - **Spring Security** with JWT
 - **Spring Data JPA**
 - **PostgreSQL**
@@ -64,16 +64,7 @@ mvn spring-boot:run -Dspring-boot.run.profiles=dev
 
 ### Using Docker
 
-```bash
-# Build
-docker build -t saas-starter-backend .
-
-# Run
-docker run -p 8080:8080 \
-  -e DB_HOST=host.docker.internal \
-  -e DB_NAME=saas_starter \
-  saas-starter-backend
-```
+Run the stack from the repository root using the [Compose runbook](../QUICKSTART.md). The browser reaches the API on port 8081.
 
 ## Configuration
 
@@ -106,7 +97,8 @@ app.jwt.access-token-expiration-ms: Token expiration time
 
 - `POST /api/v1/auth/register` - Register new user
 - `POST /api/v1/auth/login` - Login
-- `POST /api/v1/auth/refresh` - Refresh access token
+- `POST /api/v1/auth/refresh` - Rotate the cookie and issue an access token. Send the session cookie and `X-Atlas-Session: 1`.
+- `POST /api/v1/auth/logout` - Send the same cookie and header to revoke the session. Returns 204 and expires the cookie.
 
 ### Protected Endpoints
 
@@ -121,16 +113,12 @@ app.jwt.access-token-expiration-ms: Token expiration time
 
 - Access tokens expire in 1 hour (configurable)
 - Refresh tokens expire in 30 days
-- Tokens are signed using HMAC-SHA256
-- Passwords are hashed using BCrypt
+- Access tokens use HMAC signatures and a configured signing key
+- Passwords are hashed using BCrypt. Registration accepts up to 72 UTF-8 bytes, and login rejects longer input. An account that previously used a longer password may need a password reset.
 
 ### CORS Configuration
 
-CORS is configured in `SecurityConfig.java`. Update allowed origins for production:
-
-```java
-configuration.setAllowedOrigins(Arrays.asList("https://your-domain.com"));
-```
+Set `ATLAS_WEB_ORIGIN` to the exact browser origin, including the scheme and any nonstandard port. The default is `http://localhost:3000`. Serve the browser and API on the same site. For native local HTTP set `ATLAS_COOKIE_SECURE=false`. The dev profile defaults to this local setting. The standard configuration defaults to secure cookies.
 
 ## Database Migrations
 
@@ -146,7 +134,7 @@ src/main/resources/db/migration/
 2. Add SQL DDL/DML statements
 3. Restart application or run `mvn flyway:migrate`
 
-Example: `V2__add_user_profile_fields.sql`
+The workflow feature uses `V3__workflow_workspace.sql`.
 
 ## Testing
 
@@ -157,7 +145,7 @@ Example: `V2__add_user_profile_fields.sql`
 mvn test
 
 # Specific test
-mvn test -Dtest=AuthServiceTest
+mvn test -Dtest=TenantPropagationTest
 
 # Integration tests
 mvn verify
@@ -165,7 +153,7 @@ mvn verify
 
 ### Test Database
 
-Tests use a separate test database configured in `application-test.yml`.
+The original suite uses H2. WorkspaceIntegrationTest runs with the three PostgreSQL test variables in the [quick start](../QUICKSTART.md).
 
 ## Building for Production
 

@@ -23,7 +23,7 @@ export interface Organization {
 
 export interface AuthResponse {
   accessToken: string;
-  refreshToken: string;
+  sessionId: number;
   tokenType: string;
   expiresIn: number;
   user: User;
@@ -43,37 +43,8 @@ export interface RegisterRequest {
 }
 
 export const authApi = {
-  async login(data: LoginRequest): Promise<AuthResponse> {
-    const response = await apiClient.post<AuthResponse>('/auth/login', data, {
-      requiresAuth: false,
-    });
-    apiClient.setTokens(response.accessToken, response.refreshToken);
-    return response;
-  },
-
-  async register(data: RegisterRequest): Promise<AuthResponse> {
-    const response = await apiClient.post<AuthResponse>('/auth/register', data, {
-      requiresAuth: false,
-    });
-    apiClient.setTokens(response.accessToken, response.refreshToken);
-    return response;
-  },
-
-  async getCurrentUser(): Promise<User> {
-    return apiClient.get<User>('/users/me');
-  },
-
-  async refreshToken(refreshToken: string): Promise<AuthResponse> {
-    const response = await apiClient.post<AuthResponse>(
-      '/auth/refresh',
-      { refreshToken },
-      { requiresAuth: false }
-    );
-    apiClient.setTokens(response.accessToken, response.refreshToken);
-    return response;
-  },
-
-  logout(): void {
-    apiClient.clearTokens();
-  },
+  login: (data: LoginRequest) => apiClient.signIn('/auth/login', data),
+  register: (data: RegisterRequest) => apiClient.signIn('/auth/register', data),
+  restore: () => apiClient.renew(),
+  logout: () => apiClient.logout(),
 };
